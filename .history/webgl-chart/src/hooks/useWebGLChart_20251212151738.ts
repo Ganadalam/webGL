@@ -1,0 +1,50 @@
+import { useEffect, useRef } from "react";
+import { EventBus } from "../core/EventBus";
+import { DataFeed, Candle } from "../core/DataFeed";
+import { Viewport } from "../core/Viewport";
+import { calcSMA, calcEMA } from "../core/Indicators";
+
+export const useWebGLChart = () => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const viewport = useRef(new Viewport());
+  const candles = useRef<Candle[]>([]);
+
+  useEffect(() => {
+    const worker = new Worker(
+      new URL("../rendering/renderer.worker.ts", import.meta.url),
+      { type: "module" }
+    );
+    workerRef.current = worker;
+
+    const offscreen = canvasRef.current!.transferControlToOffscreen();
+
+    worker.postMessage(
+      { type: "init", canvas: offscreen },
+      [offscreen]
+    );
+
+    const bus = new EventBus();
+    const feed = new DataFeed(bus);
+
+    bus.on<Candle>("candle", (candle) => {
+      candles.current.push(candle);
+
+      worker.postMessage({
+        type: "render",
+        data: {
+          candles: candles.current,
+          sma: calcSMA(candles.current, 20),
+          ema: calcEMA(candles.current, 20),
+        },
+        viewport: viewport.current,
+      });
+    });
+
+    return () => {
+      worker.terminate();
+    };
+  }, []);
+
+  return { canvasRef };
+};

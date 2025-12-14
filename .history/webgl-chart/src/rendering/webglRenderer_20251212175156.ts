@@ -1,0 +1,116 @@
+import type { Candle } from "../core/DataFeed";
+import type { Viewport } from "../core/Viewport";
+
+import candleVert from "./shaders/candle.vert?raw";
+import candleFrag from "./shaders/candle.frag?raw";
+import lineVert from "./shaders/line.vert?raw";
+import lineFrag from "./shaders/line.frag?raw";
+
+export const initGL = (canvas: OffscreenCanvas): WebGLRenderingContext => {
+  const gl =
+    canvas.getContext("webgl") ||
+    canvas.getContext("webgl2");
+
+  if (!gl) throw new Error("WebGL not supported");
+  return gl as WebGLRenderingContext;
+};
+
+const createProgram = (
+  gl: WebGLRenderingContext,
+  vsSrc: string,
+  fsSrc: string
+) => {
+  const vs = gl.createShader(gl.VERTEX_SHADER)!;
+  gl.shaderSource(vs, vsSrc);
+  gl.compileShader(vs);
+
+  const fs = gl.createShader(gl.FRAGMENT_SHADER)!;
+  gl.shaderSource(fs, fsSrc);
+  gl.compileShader(fs);
+
+  const program = gl.createProgram()!;
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+
+  return program;
+};
+
+export const renderCandles = (
+  gl: WebGLRenderingContext,
+  candles: Candle[],
+  viewport: Viewport
+) => {
+  const program = createProgram(gl, candleVert, candleFrag);
+  gl.useProgram(program);
+
+  const posLoc = gl.getAttribLocation(program, "a_position");
+  const colorLoc = gl.getAttribLocation(program, "a_color");
+
+  const vertices: number[] = [];
+  const colors: number[] = [];
+
+  for (let c of candles) {
+    const x = viewport.timeToX(c.time);
+    const yh = viewport.priceToY(c.high);
+    const yl = viewport.priceToY(c.low);
+
+    vertices.push(x, yh, x, yl);
+
+    const isUp = c.close >= c.open;
+    const col = isUp ? [0.2, 1.0, 0.4, 1] : [1.0, 0.2, 0.4, 1];
+    colors.push(...col, ...col);
+  }
+
+  const pos = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, pos);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(posLoc);
+
+  const col = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, col);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(colors), gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(colorLoc, 4, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(colorLoc);
+
+  gl.drawArrays(gl.LINES, 0, vertices.length / 2);
+};
+
+export const renderLines = (
+  gl: WebGLRenderingContext,
+  points: { time: number; value: number }[],
+  viewport: Viewport,
+  color: [number, number, number, number]
+) => {
+  const program = createProgram(gl, lineVert, lineFrag);
+  gl.useProgram(program);
+
+  const posLoc = gl.getAttribLocation(program, "a_position");
+  const colorLoc = gl.getAttribLocation(program, "a_color");
+
+  const vertices: number[] = [];
+  const colors: number[] = [];
+
+  for (let p of points) {
+    vertices.push(
+      viewport.timeToX(p.time),
+      viewport.priceToY(p.value)
+    );
+    colors.push(...color);
+  }
+
+  const pos = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, pos);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(posLoc);
+
+  const col = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, col);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(colors), gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(colorLoc, 4, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(colorLoc);
+
+  gl.drawArrays(gl.LINE_STRIP, 0, vertices.length / 2);
+};
